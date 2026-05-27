@@ -1,0 +1,197 @@
+Linux szerver konfigurálás – Rövid megoldó
+Munkavégzés root felhasználóval
+A feladatokat root jogosultsággal kell végrehajtani.
+Root felhasználóra váltás:
+su -
+
+1. Felhasználók és csoportok
+webteam csoport létrehozása
+groupadd webteam
+editor felhasználó létrehozása
+adduser editor
+auditor felhasználó létrehozása
+adduser auditor
+editor és auditor hozzáadása a webteam csoporthoz
+usermod -aG webteam editor
+usermod -aG webteam auditor
+www-data hozzáadása a webteam csoporthoz
+usermod -aG webteam www-data
+Csoporttagság ellenõrzése
+groups editor
+groups auditor
+groups www-data
+vagy:
+getent group webteam
+
+2. Könyvtár és jogosultságok
+Könyvtár létrehozása
+mkdir -p /srv/www/public_html
+Tulajdonos, csoport és jogosultság beállítása
+chown root:webteam /srv/www/public_html
+chmod 750 /srv/www/public_html
+Setgid bit beállítása
+chmod 2750 /srv/www/public_html
+Ellenõrzés
+ls -ld /srv/www/public_html
+teszt.txt létrehozása editor felhasználóval
+Átváltás az editor felhasználóra:
+su - editor
+Fájl létrehozása:
+touch /srv/www/public_html/teszt.txt
+Visszalépés root felhasználóhoz:
+exit vagy su - 
+
+3. Apache webszerver
+Apache2 telepítése
+apt update
+apt install apache2 -y
+Apache indítása és automatikus indítás engedélyezése
+systemctl enable --now apache2
+Állapot ellenõrzése
+systemctl status apache2
+Kilépés:
+q
+
+4. Webroot áthelyezése
+Apache alapértelmezett webhely konfigurációjának módosítása
+nano /etc/apache2/sites-available/000-default.conf
+Ezt a sort kell keresni:
+DocumentRoot /var/www/html
+Erre kell átírni:
+DocumentRoot /srv/www/public_html
+Mentés nano-ban:
+Ctrl + O
+Enter
+Ctrl + X
+Apache újraindítása
+systemctl restart apache2
+Ha nem mûködik az oldal
+Ha az Apache nem szolgálja ki az új könyvtárat, akkor az Apache fõ konfigurációjában engedélyezni kell a könyvtárat:
+nano /etc/apache2/apache2.conf
+A fájl végére írható:
+<Directory /srv/www/public_html>
+    Options Indexes FollowSymLinks
+    AllowOverride None
+    Require all granted
+</Directory>
+Ezután:
+systemctl restart apache2
+Tehát ez nem feltétlenül az elsõdleges megoldás, inkább hibajavítási lehetõség.
+
+5. index.html létrehozása
+nano /srv/www/public_html/index.html
+Példa tartalom:
+<html>
+<body>
+    <h1>Ez a html fájl!</h1>
+    <p>Dátum: "2026.05.27."</p>
+    <p>Gépszám: "GÉPSZÁM"</p>
+</body>
+</html>
+A "GÉPSZÁM" részt saját gépszámra kell átírni.
+Mentés:
+Ctrl + O
+Enter
+Ctrl + X
+Tesztelés:
+curl localhost
+
+6. MariaDB
+MariaDB telepítése
+apt install mariadb-server -y
+MariaDB indítása és engedélyezése
+systemctl enable --now mariadb
+Állapot ellenõrzése
+systemctl status mariadb
+Biztonsági script futtatása
+mariadb-secure-installation
+Általában választható beállítások:
+
+Enter root user password? enter – akkor enter, ha nincs megadva, hogy a root felhasználónak van jelszava
+Switch to unix soccet…: enter
+Change the root password? enter/y
+New Password: „Jelszó” 
+Switch to unix soccet…: enter
+Remove anonymous users? enter
+Disallow root login remotely? enter
+Remove test database and access to it? enter
+Reload privilege tables now? enter
+Adatbázis létrehozása
+mariadb -u root -p
+MariaDB-ben:
+CREATE DATABASE gyakorlat_2026;
+SHOW DATABASES;
+EXIT;
+
+7. DHCP szolgáltatás
+DHCP szerver telepítése
+apt install isc-dhcp-server -y
+Aktív hálózati interfész megállapítása
+ip a
+vagy:
+ip route
+Az interfész neve például:
+"enp0s3"
+Interfész beállítása
+nano /etc/default/isc-dhcp-server
+Ezt kell módosítani:
+INTERFACESv4="INTERFÉSZ_NEVE"
+Példa:
+INTERFACESv4="enp0s3"
+DHCP konfiguráció módosítása
+nano /etc/dhcp/dhcpd.conf
+Beírandó rész:
+subnet 192.168.50.0 netmask 255.255.255.0 {
+    range 192.168.50.100 192.168.50.120;
+    option routers 192.168.50.1;
+    option domain-name-servers 8.8.8.8;
+}
+
+host fixgep {
+        hardware ethernet AA:BB:CC:11:22:33;
+        fixed-address 192.168.50.150;
+}
+
+DHCP újraindítása
+systemctl restart isc-dhcp-server
+Állapot ellenõrzése
+systemctl status isc-dhcp-server
+
+8. Samba
+Samba telepítése
+apt install samba -y
+smbusers csoport létrehozása
+groupadd smbusers
+projekt felhasználó létrehozása
+adduser projekt
+projekt felhasználó hozzáadása az smbusers csoporthoz
+usermod -aG smbusers projekt
+Samba jelszó beállítása
+smbpasswd -a projekt
+Jelszó:
+"JELSZÓ"
+Könyvtár létrehozása
+mkdir -p /srv/samba/projektek
+Tulajdonos, csoport, jogosultság és setgid beállítása
+chown root:smbusers /srv/samba/projektek
+chmod 2770 /srv/samba/projektek
+Ellenõrzés
+ls -ld /srv/samba/projektek
+9. Samba megosztás létrehozása
+Samba konfiguráció szerkesztése
+nano /etc/samba/smb.conf
+A fájl végére:
+[Projektek]
+    path = /srv/samba/projektek
+    valid users = @smbusers
+    writable = yes
+    browseable = yes
+    create mask = 0660
+    directory mask = 2770
+Konfiguráció ellenõrzése
+testparm
+Samba újraindítása
+systemctl restart smbd
+Állapot ellenõrzése
+systemctl status smbd
+
